@@ -4,52 +4,12 @@
 <head>
   <meta charset="UTF-8">
   <title>日報一覧</title>
-  <style>
-    body {
-      font-family: sans-serif;
-      margin: 20px;
-      color: #222;
-    }
-
-    table {
-      border-collapse: collapse;
-      width: 100%;
-      font-size: 14px;
-    }
-
-    th,
-    td {
-      border: 1px solid #ccc;
-      padding: 6px 10px;
-      text-align: left;
-      white-space: nowrap;
-    }
-
-    th {
-      background-color: #f4f4f4;
-    }
-
-    tr:nth-child(even) {
-      background-color: #fafafa;
-    }
-
-    a.user-link {
-      color: #0b57d0;
-      font-weight: bold;
-      text-decoration: none;
-    }
-
-    a.user-link:hover {
-      text-decoration: underline;
-    }
-
-    .add-report-link {
-      color: #0b57d0;
-    }
-  </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='index.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='auth.css') }}">
 </head>
 
 <body>
+  {% include "_session_nav.html" %}
   <p><a class="user-link" href="{{ url_for('admin_users') }}">利用者・障害情報管理</a></p>
   <h1>日報一覧</h1>
   <h2>日報未登録の利用者</h2>

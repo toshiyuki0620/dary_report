@@ -4,6 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <title>{{ user.user_name }} さんの日報カード</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='auth.css') }}">
   <style>
     body {
       font-family: sans-serif;
@@ -134,8 +135,11 @@
 </head>
 
 <body>
+  {% include "_session_nav.html" %}
+  {% if session.get("login_id") == "Admin" %}
   <a class="back-link" href="{{ url_for('admin_users') }}">利用者・障害情報管理</a>
   <a class="back-link" href="{{ url_for('index') }}">← 日報一覧に戻る</a>
+  {% endif %}
 
   <section class="profile-card">
     <div class="profile-top">

@@ -1,14 +1,23 @@
 from datetime import date, datetime, time
-from flask import Flask, render_template, request, redirect, url_for, abort
+from functools import wraps
+import click
+from flask import Flask, render_template, request, redirect, url_for, abort, session
 import psycopg
 from psycopg.rows import dict_row
 import os
 from pathlib import Path
 from psycopg.conninfo import make_conninfo
+from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
+app.config.update(
+    SECRET_KEY=os.environ.get("SECRET_KEY") or os.urandom(32),
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+)
 
 SQL_DIR = Path(__file__).resolve().parent / "sql" / "queries"
+ADMIN_LOGIN_ID = "Admin"
 
 
 def load_sql(filename):
@@ -23,6 +32,7 @@ PGPASSWORD = os.environ.get("PGPASSWORD", "npg_3YBTAQadoJn0")
 PGSSLMODE = os.environ.get("PGSSLMODE", "require")
 PGCHANNELBINDING = os.environ.get("PGCHANNELBINDING", "require")
 
+# Neon接続情報を使用する場合は、上記の環境変数を設定してください。
 DB_DSN = make_conninfo(
     host=PGHOST,
     dbname=PGDATABASE,
@@ -32,10 +42,11 @@ DB_DSN = make_conninfo(
     channel_binding=PGCHANNELBINDING,
 )
 
-
+# データベース接続を取得する関数
 def get_connection():
     return psycopg.connect(DB_DSN, row_factory=dict_row)
 
+# SQLクエリの読み込み
 LIST_SQL = load_sql("list_reports.sql")
 USERS_WITHOUT_REPORTS_SQL = load_sql("users_without_reports.sql")
 USER_INFO_SQL = load_sql("user_info.sql")
@@ -53,7 +64,9 @@ ADMIN_DISABILITY_SQL = load_sql("admin_disability.sql")
 ADMIN_INSERT_DISABILITY_SQL = load_sql("admin_insert_disability.sql")
 ADMIN_UPDATE_DISABILITY_SQL = load_sql("admin_update_disability.sql")
 ADMIN_DELETE_DISABILITY_SQL = load_sql("admin_delete_disability.sql")
-
+AUTH_LOOKUP_SQL = load_sql("auth_lookup.sql")
+AUTH_SCHEMA_SQL = load_sql("auth_schema.sql")
+# 管理者操作のステータスメッセージ
 ADMIN_STATUS_MESSAGES = {
     "user-created": ("利用者を登録しました。", "success"),
     "user-updated": ("利用者情報を更新しました。", "success"),
@@ -65,7 +78,7 @@ ADMIN_STATUS_MESSAGES = {
     "disability-saved": ("障害情報を保存しました。", "success"),
     "disability-deleted": ("障害情報を削除しました。", "success"),
 }
-
+# ユーティリティ関数
 def format_time_hm(val):
     if val is None:
         return None
@@ -74,14 +87,13 @@ def format_time_hm(val):
     s = str(val).strip()
     return s[:5] if len(s) >= 5 else s
 
-
 def normalize_report_row(row):
     item = dict(row)
     item["bedtime_hm"] = format_time_hm(item.get("bedtime"))
     item["wake_up_hm"] = format_time_hm(item.get("wake_up"))
     return item
 
-
+# ユーザープロフィールを取得する関数
 def get_user_profile(cursor, user_id):
     cursor.execute(USER_INFO_SQL, (user_id,))
     info_rows = cursor.fetchall()
@@ -105,7 +117,7 @@ def get_user_profile(cursor, user_id):
             })
     return profile
 
-
+# 入力値のパース関数
 def parse_optional_float(raw_val, label, min_val, max_val, errors):
     val = (raw_val or "").strip()
     if val == "":
@@ -120,7 +132,7 @@ def parse_optional_float(raw_val, label, min_val, max_val, errors):
         return None
     return round(num, 1)
 
-
+# 整数値をパースする関数
 def parse_optional_int(raw_val, label, min_val, max_val, errors):
     val = (raw_val or "").strip()
     if val == "":
@@ -135,7 +147,7 @@ def parse_optional_int(raw_val, label, min_val, max_val, errors):
         return None
     return num
 
-
+# 必須の整数値をパースする関数
 def parse_required_int(raw_val, label, min_val, max_val, errors):
     val = (raw_val or "").strip()
     try:
@@ -206,8 +218,132 @@ def get_admin_status():
     return ADMIN_STATUS_MESSAGES.get(request.args.get("status"), (None, None))
 
 
+def login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if "login_id" not in session:
+            return redirect(url_for("login"))
+        return view(*args, **kwargs)
+
+    return wrapped
+
+
+def admin_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if "login_id" not in session:
+            return redirect(url_for("login"))
+        if session["login_id"] != ADMIN_LOGIN_ID:
+            abort(403)
+        return view(*args, **kwargs)
+
+    return wrapped
+
+
+def require_user_access(user_id):
+    if (
+        session.get("login_id") != ADMIN_LOGIN_ID
+        and session.get("user_id") != user_id
+    ):
+        abort(403)
+
+
+def normalize_login_id(raw_login_id):
+    login_id = (raw_login_id or "").strip()
+    if login_id == ADMIN_LOGIN_ID:
+        return login_id
+    try:
+        user_id = int(login_id)
+    except ValueError:
+        return None
+    if not 1 <= user_id <= 2_147_483_647:
+        return None
+    return str(user_id)
+
+
+@app.cli.command("init-auth-db")
+def init_auth_db():
+    with get_connection() as conn:
+        with conn.cursor() as cursor:
+            cursor.execute(AUTH_SCHEMA_SQL)
+    click.echo("ログイン認証テーブルを作成しました。")
+
+
+@app.cli.command("set-login-password")
+@click.argument("login_id")
+def set_login_password(login_id):
+    login_id = normalize_login_id(login_id)
+    if login_id is None:
+        raise click.ClickException("IDはAdminまたは1以上の利用者IDを指定してください。")
+
+    user_id = None if login_id == ADMIN_LOGIN_ID else int(login_id)
+    password = click.prompt("パスワード", hide_input=True, confirmation_prompt=True)
+    if len(password) < 12:
+        raise click.ClickException("パスワードは12文字以上にしてください。")
+
+    with get_connection() as conn:
+        with conn.cursor() as cursor:
+            if user_id is not None:
+                cursor.execute("SELECT 1 FROM m_user WHERE user_id = %s", (user_id,))
+                if cursor.fetchone() is None:
+                    raise click.ClickException("指定した利用者IDが見つかりません。")
+            cursor.execute(
+                """
+                INSERT INTO login_credentials (login_id, password_hash, user_id)
+                VALUES (%s, %s, %s)
+                ON CONFLICT (login_id) DO UPDATE
+                SET password_hash = EXCLUDED.password_hash,
+                    user_id = EXCLUDED.user_id
+                """,
+                (login_id, generate_password_hash(password), user_id),
+            )
+    click.echo(f"{login_id} のパスワードを設定しました。")
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    error = None
+    login_id_value = ""
+    if request.method == "POST":
+        login_id_value = (request.form.get("login_id") or "").strip()
+        login_id = normalize_login_id(login_id_value)
+        password = request.form.get("password") or ""
+
+        account = None
+        if login_id is not None:
+            with get_connection() as conn:
+                with conn.cursor() as cursor:
+                    cursor.execute(AUTH_LOOKUP_SQL, (login_id,))
+                    account = cursor.fetchone()
+
+        if account and check_password_hash(account["password_hash"], password):
+            session.clear()
+            session["login_id"] = account["login_id"]
+            if account["user_id"] is not None:
+                session["user_id"] = account["user_id"]
+            return redirect(url_for("index"))
+
+        error = "IDまたはパスワードが違います。"
+
+    return render_template(
+        "login.html",
+        error=error,
+        login_id=login_id_value,
+    )
+
+
+@app.route("/logout", methods=["POST"])
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
+
+
 @app.route("/")
+@login_required
 def index():
+    if session["login_id"] != ADMIN_LOGIN_ID:
+        return redirect(url_for("user_detail", user_id=session["user_id"]))
+
     with get_connection() as conn:
         with conn.cursor() as cursor:
             cursor.execute(LIST_SQL)
@@ -224,7 +360,9 @@ def index():
 
 
 @app.route("/user/<int:user_id>")
+@login_required
 def user_detail(user_id):
+    require_user_access(user_id)
     with get_connection() as conn:
         with conn.cursor() as cursor:
             user_profile = get_user_profile(cursor, user_id)
@@ -242,7 +380,9 @@ def user_detail(user_id):
 
 
 @app.route("/user/<int:user_id>/new", methods=["GET", "POST"])
+@login_required
 def new_report(user_id):
+    require_user_access(user_id)
     now = datetime.now()
     default_form = {
         "report_date": date.today().isoformat(),
@@ -369,6 +509,7 @@ def new_report(user_id):
 
 
 @app.route("/admin/users")
+@admin_required
 def admin_users():
     with get_connection() as conn:
         with conn.cursor() as cursor:
@@ -384,6 +525,7 @@ def admin_users():
 
 
 @app.route("/admin/users/new", methods=["GET", "POST"])
+@admin_required
 def admin_user_new():
     categories = get_admin_support_categories()
     form = {"user_id": "", "user_name": "", "support_category_id": ""}
@@ -431,6 +573,7 @@ def admin_user_new():
 
 
 @app.route("/admin/users/<int:user_id>/edit", methods=["GET", "POST"])
+@admin_required
 def admin_user_edit(user_id):
     user = get_admin_user(user_id)
     if user is None:
@@ -488,6 +631,7 @@ def admin_user_edit(user_id):
 
 
 @app.route("/admin/users/<int:user_id>/delete", methods=["POST"])
+@admin_required
 def admin_user_delete(user_id):
     try:
         with get_connection() as conn:
@@ -510,6 +654,7 @@ def admin_user_delete(user_id):
     "/admin/users/<int:user_id>/disabilities/<int:disability_id>/edit",
     methods=["GET", "POST"],
 )
+@admin_required
 def admin_disability_form(user_id, disability_id):
     user = get_admin_user(user_id)
     if user is None:
@@ -609,6 +754,7 @@ def admin_disability_form(user_id, disability_id):
     "/admin/users/<int:user_id>/disabilities/<int:disability_id>/delete",
     methods=["POST"],
 )
+@admin_required
 def admin_disability_delete(user_id, disability_id):
     with get_connection() as conn:
         with conn.cursor() as cursor:

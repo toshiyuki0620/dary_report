@@ -5,6 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ '利用者編集' if user else '利用者追加' }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='auth.css') }}">
   <style>
     body { font-family: sans-serif; margin: 20px; background: #f6f7f9; color: #222; }
     .container { max-width: 900px; margin: 0 auto; }
@@ -28,6 +29,7 @@
 </head>
 
 <body>
+  {% include "_session_nav.html" %}
   <main class="container">
     <nav class="nav">
       <a href="{{ url_for('admin_users') }}">← 利用者管理</a>

@@ -5,6 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>利用者管理</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='auth.css') }}">
   <style>
     body { font-family: sans-serif; margin: 20px; background: #f6f7f9; color: #222; }
     .container { max-width: 1000px; margin: 0 auto; }
@@ -29,6 +30,7 @@
 </head>
 
 <body>
+  {% include "_session_nav.html" %}
   <main class="container">
     <nav class="nav">
       <a href="{{ url_for('index') }}">← 日報一覧</a>

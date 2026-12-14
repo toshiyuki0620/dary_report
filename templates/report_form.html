@@ -4,6 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <title>{{ user.user_name }} さんの新規日報登録</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='auth.css') }}">
     <style>
         body {
             font-family: sans-serif;
@@ -216,6 +217,7 @@
 
 <body>
     <div class="container">
+        {% include "_session_nav.html" %}
         <div class="top-nav">
             <a href="{{ url_for('index') }}">← 日報一覧</a>
             <a href="{{ url_for('user_detail', user_id=user.user_id) }}">← {{ user.user_name }} さんのカード画面へ戻る</a>
