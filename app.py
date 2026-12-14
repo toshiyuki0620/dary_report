@@ -13,8 +13,11 @@ import psycopg
 from psycopg.rows import dict_row
 import os
 from pathlib import Path
+from dotenv import load_dotenv
 from psycopg.conninfo import make_conninfo
 from werkzeug.security import check_password_hash, generate_password_hash
+
+load_dotenv(Path(__file__).resolve().parent / ".env")
 
 app = Flask(__name__)
 app.config.update(
@@ -31,27 +34,26 @@ def load_sql(filename):
     return (SQL_DIR / filename).read_text(encoding="utf-8").strip()
 
 
-# 環境変数があれば優先し、なければNeon接続情報を使用
-PGHOST = os.environ.get("PGHOST", "ep-twilight-waterfall-bit54ksl-pooler.c-5.ap-southeast-1.aws.neon.tech")
-PGDATABASE = os.environ.get("PGDATABASE", "manage_db")
-PGUSER = os.environ.get("PGUSER", "neondb_owner")
-PGPASSWORD = os.environ.get("PGPASSWORD", "npg_3YBTAQadoJn0")
-PGSSLMODE = os.environ.get("PGSSLMODE", "require")
-PGCHANNELBINDING = os.environ.get("PGCHANNELBINDING", "require")
-
-# Neon接続情報を使用する場合は、上記の環境変数を設定してください。
-DB_DSN = make_conninfo(
-    host=PGHOST,
-    dbname=PGDATABASE,
-    user=PGUSER,
-    password=PGPASSWORD,
-    sslmode=PGSSLMODE,
-    channel_binding=PGCHANNELBINDING,
-)
+DB_ENV_VARS = ("PGHOST", "PGDATABASE", "PGUSER", "PGPASSWORD")
 
 # データベース接続を取得する関数
 def get_connection():
-    return psycopg.connect(DB_DSN, row_factory=dict_row)
+    missing = [name for name in DB_ENV_VARS if not os.environ.get(name)]
+    if missing:
+        raise RuntimeError(
+            "Missing required database environment variables: "
+            + ", ".join(missing)
+        )
+
+    dsn = make_conninfo(
+        host=os.environ["PGHOST"],
+        dbname=os.environ["PGDATABASE"],
+        user=os.environ["PGUSER"],
+        password=os.environ["PGPASSWORD"],
+        sslmode=os.environ.get("PGSSLMODE", "require"),
+        channel_binding=os.environ.get("PGCHANNELBINDING", "require"),
+    )
+    return psycopg.connect(dsn, row_factory=dict_row)
 
 # SQLクエリの読み込み
 LIST_SQL = load_sql("list_reports.sql")

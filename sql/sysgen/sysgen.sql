@@ -71,7 +71,8 @@ CREATE TABLE t_daily_report (
     -- 就寝時刻（HH:MM）
     wake_up_hm TIME,
     -- 起床時刻（HH:MM）
-    -- 補足メモ（任意）
+    hospital_visits DATE,
+    -- 通院（任意）
     memo TEXT,
     -- 補足メモ（任意）
     CONSTRAINT fk_daily_report_user FOREIGN KEY (user_id) REFERENCES m_user (user_id),

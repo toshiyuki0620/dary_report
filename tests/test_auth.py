@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 
 import app
+from psycopg.conninfo import conninfo_to_dict
 from werkzeug.security import generate_password_hash
 
 
@@ -43,6 +44,29 @@ class FakeConnection:
 
 
 class AuthenticationTests(unittest.TestCase):
+    def test_database_connection_uses_environment_configuration(self):
+        database_config = {
+            "PGHOST": "db.example.test",
+            "PGDATABASE": "test_database",
+            "PGUSER": "test_user",
+            "PGPASSWORD": "test_password",
+            "PGSSLMODE": "verify-full",
+            "PGCHANNELBINDING": "prefer",
+        }
+
+        with patch.dict("os.environ", database_config), patch(
+            "app.psycopg.connect"
+        ) as connect:
+            app.get_connection()
+
+        connection_settings = conninfo_to_dict(connect.call_args.args[0])
+        self.assertEqual(connection_settings["host"], "db.example.test")
+        self.assertEqual(connection_settings["dbname"], "test_database")
+        self.assertEqual(connection_settings["user"], "test_user")
+        self.assertEqual(connection_settings["password"], "test_password")
+        self.assertEqual(connection_settings["sslmode"], "verify-full")
+        self.assertEqual(connection_settings["channel_binding"], "prefer")
+
     def test_user_login_is_limited_to_own_reports(self):
         account = {
             "login_id": "7",
