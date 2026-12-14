@@ -1,3 +1,10 @@
+#
+# 障がい者事業所向け日報管理システム
+#
+# SPDX-FileCopyrightText: 2026 Toshiyuki Fujioka
+# SPDX-License-Identifier: MIT
+# 
+
 from datetime import date, datetime, time
 from functools import wraps
 import click
@@ -160,7 +167,7 @@ def parse_required_int(raw_val, label, min_val, max_val, errors):
         return None
     return num
 
-
+# 時刻をパースする関数
 def parse_optional_time(raw_val, label, errors):
     val = (raw_val or "").strip()
     if val == "":
@@ -173,7 +180,7 @@ def parse_optional_time(raw_val, label, errors):
     errors.append(f"{label}は HH:MM 形式で入力してください。")
     return None
 
-
+# 管理者用のIDをパースする関数
 def parse_admin_id(raw_val, label, errors):
     try:
         value = int((raw_val or "").strip())
@@ -185,39 +192,39 @@ def parse_admin_id(raw_val, label, errors):
         return None
     return value
 
-
+# 管理者用の支援区分を取得する関数
 def get_admin_support_categories():
     with get_connection() as conn:
         with conn.cursor() as cursor:
             cursor.execute(ADMIN_SUPPORT_CATEGORIES_SQL)
             return cursor.fetchall()
 
-
+# 管理者用の利用者情報を取得する関数
 def get_admin_user(user_id):
     with get_connection() as conn:
         with conn.cursor() as cursor:
             cursor.execute(ADMIN_USER_SQL, (user_id,))
             return cursor.fetchone()
 
-
+# 管理者用の利用者の障害情報を取得する関数
 def get_admin_user_disabilities(user_id):
     with get_connection() as conn:
         with conn.cursor() as cursor:
             cursor.execute(ADMIN_USER_DISABILITIES_SQL, (user_id,))
             return cursor.fetchall()
 
-
+# 管理者用の障害種別と等級の選択肢を取得する関数
 def get_admin_disability_options():
     with get_connection() as conn:
         with conn.cursor() as cursor:
             cursor.execute(ADMIN_DISABILITY_OPTIONS_SQL)
             return cursor.fetchall()
 
-
+# 管理者操作のステータスメッセージを取得する関数
 def get_admin_status():
     return ADMIN_STATUS_MESSAGES.get(request.args.get("status"), (None, None))
 
-
+# ログイン認証のデコレーター
 def login_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
@@ -227,7 +234,7 @@ def login_required(view):
 
     return wrapped
 
-
+# 管理者認証のデコレーター
 def admin_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
@@ -239,7 +246,7 @@ def admin_required(view):
 
     return wrapped
 
-
+# 利用者アクセス権限を確認する関数
 def require_user_access(user_id):
     if (
         session.get("login_id") != ADMIN_LOGIN_ID
@@ -247,7 +254,7 @@ def require_user_access(user_id):
     ):
         abort(403)
 
-
+# ログインIDを正規化する関数
 def normalize_login_id(raw_login_id):
     login_id = (raw_login_id or "").strip()
     if login_id == ADMIN_LOGIN_ID:
@@ -260,7 +267,7 @@ def normalize_login_id(raw_login_id):
         return None
     return str(user_id)
 
-
+# CLIコマンド: ログイン認証テーブルを初期化する
 @app.cli.command("init-auth-db")
 def init_auth_db():
     with get_connection() as conn:
@@ -268,7 +275,7 @@ def init_auth_db():
             cursor.execute(AUTH_SCHEMA_SQL)
     click.echo("ログイン認証テーブルを作成しました。")
 
-
+# CLIコマンド: ログインIDのパスワードを設定する
 @app.cli.command("set-login-password")
 @click.argument("login_id")
 def set_login_password(login_id):
@@ -299,7 +306,7 @@ def set_login_password(login_id):
             )
     click.echo(f"{login_id} のパスワードを設定しました。")
 
-
+# ルート定義
 @app.route("/login", methods=["GET", "POST"])
 def login():
     error = None
@@ -331,13 +338,13 @@ def login():
         login_id=login_id_value,
     )
 
-
+# ログアウト処理
 @app.route("/logout", methods=["POST"])
 def logout():
     session.clear()
     return redirect(url_for("login"))
 
-
+# メインページ
 @app.route("/")
 @login_required
 def index():
@@ -358,7 +365,7 @@ def index():
         users_without_reports=users_without_reports,
     )
 
-
+# 利用者詳細ページ
 @app.route("/user/<int:user_id>")
 @login_required
 def user_detail(user_id):
@@ -378,7 +385,7 @@ def user_detail(user_id):
         reports=reports,
     )
 
-
+# 新規日報作成ページ
 @app.route("/user/<int:user_id>/new", methods=["GET", "POST"])
 @login_required
 def new_report(user_id):
@@ -507,7 +514,7 @@ def new_report(user_id):
         errors=errors,
     )
 
-
+# 管理者用の利用者一覧ページ
 @app.route("/admin/users")
 @admin_required
 def admin_users():
@@ -523,7 +530,7 @@ def admin_users():
         status_type=status_type,
     )
 
-
+# 管理者用の利用者新規登録ページ
 @app.route("/admin/users/new", methods=["GET", "POST"])
 @admin_required
 def admin_user_new():
@@ -571,7 +578,7 @@ def admin_user_new():
         status_type=status_type,
     )
 
-
+# 管理者用の利用者編集ページ
 @app.route("/admin/users/<int:user_id>/edit", methods=["GET", "POST"])
 @admin_required
 def admin_user_edit(user_id):
@@ -629,7 +636,7 @@ def admin_user_edit(user_id):
         status_type=status_type,
     )
 
-
+# 管理者用の利用者削除処理
 @app.route("/admin/users/<int:user_id>/delete", methods=["POST"])
 @admin_required
 def admin_user_delete(user_id):
@@ -644,7 +651,7 @@ def admin_user_delete(user_id):
         status = "user-delete-blocked"
     return redirect(url_for("admin_users", status=status))
 
-
+# 管理者用の利用者障害情報フォームページ（新規作成および編集）
 @app.route(
     "/admin/users/<int:user_id>/disabilities/new",
     defaults={"disability_id": None},
@@ -654,6 +661,7 @@ def admin_user_delete(user_id):
     "/admin/users/<int:user_id>/disabilities/<int:disability_id>/edit",
     methods=["GET", "POST"],
 )
+
 @admin_required
 def admin_disability_form(user_id, disability_id):
     user = get_admin_user(user_id)

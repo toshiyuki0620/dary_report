@@ -1,3 +1,6 @@
+--
+-- admin_update_disability.sql
+--
 UPDATE t_user_disability
 SET disability_type_id = %s,
     grade_id = %s,
